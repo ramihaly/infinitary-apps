@@ -1,0 +1,45 @@
+name: Windows feasibility observations
+
+# A short-lived investigation of what ends the background run on Windows. Not a gate.
+on:
+  push:
+    branches: ['tmp/check-windows-background-*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-background-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  ends:
+    name: ends ${{ matrix.v }}
+    runs-on: windows-2025
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        v: ['0.8.19', '0.8.23', '0.8.24-alpha.298']
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with: { node-version: 24 }
+      - name: Set up the app copy
+        run: ./lab/setup.ps1 -Version ${{ matrix.v }} -Patch yes
+      - name: Drive each end
+        env: { CAUSES: 'oom-malloc,oom-malloc@2,oom-malloc@3,oom-malloc@4' }
+        run: node lab/ends.mjs
+      - if: always()
+        run: |
+          Copy-Item C:\lab\hook\said.txt C:\lab\evidence -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:APPDATA\infinitary" -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object FullName, Length | Out-File C:\lab\evidence\data-folder.txt -Width 200
+          Get-Content C:\lab\hook\said.txt -Tail 20 -ErrorAction SilentlyContinue
+      - if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with: { name: "ends-${{ matrix.v }}", path: 'C:\lab\evidence', retention-days: 3 }
